@@ -1,0 +1,797 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#030703">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="UVB-76">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon-192.png">
+<title>UVB-76 Monitor</title>
+<link href="https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Orbitron:wght@400;700;900&display=swap" rel="stylesheet">
+<style>
+:root {
+  --g:#00ff41; --gd:#00cc33; --gk:#003a10; --gdk:#010f03;
+  --r:#ff2233; --rd:#880011; --a:#ffb700;
+  --bg:#030703; --panel:#050c05; --brd:#0e1e0e; --txt:#90e890;
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bot: env(safe-area-inset-bottom, 0px);
+}
+*,*::before,*::after{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html{font-size:15px;height:100%}
+body{
+  background:var(--bg);color:var(--txt);
+  font-family:'Share Tech Mono',monospace;
+  min-height:100%;min-height:100dvh;
+  overflow-x:hidden;
+  padding-top:var(--safe-top);
+  padding-bottom:calc(var(--safe-bot) + 8px);
+}
+
+/* CRT scanlines */
+body::before{
+  content:'';position:fixed;inset:0;pointer-events:none;z-index:9999;
+  background:repeating-linear-gradient(0deg,transparent,transparent 2px,rgba(0,0,0,.05) 2px,rgba(0,0,0,.05) 4px);
+}
+body::after{
+  content:'';position:fixed;inset:0;pointer-events:none;z-index:9998;
+  background:radial-gradient(ellipse at 50% 40%,transparent 45%,rgba(0,0,0,.6) 100%);
+}
+
+.page{max-width:480px;margin:0 auto;padding:10px 12px 20px;display:flex;flex-direction:column;gap:9px}
+
+/* ── HEADER ── */
+.hdr{text-align:center;padding:14px 0 6px;position:relative}
+.hdr-eye{font-size:8px;letter-spacing:5px;color:var(--gd);margin-bottom:4px;opacity:.8}
+.hdr h1{
+  font-family:'Orbitron',monospace;font-weight:900;font-size:clamp(22px,8vw,32px);
+  color:var(--g);letter-spacing:3px;
+  text-shadow:0 0 14px var(--g),0 0 35px #00ff4133;
+  animation:flicker 14s infinite;
+}
+.hdr-sub{font-size:9px;color:#2a5a2a;letter-spacing:4px;margin-top:3px}
+.freq-tag{
+  display:inline-block;margin-top:6px;
+  background:var(--gdk);border:1px solid #163a16;
+  color:var(--gd);font-size:10px;padding:2px 12px;letter-spacing:2px;border-radius:2px;
+}
+@keyframes flicker{0%,93%,100%{opacity:1}94%{opacity:.5}95%{opacity:1}97%{opacity:.2}98%{opacity:1}}
+
+/* ── STREAM STATUS ── */
+.sbar{
+  display:flex;align-items:center;gap:8px;padding:8px 12px;
+  border-radius:3px;border:1px solid;font-size:10px;letter-spacing:1px;
+  transition:all .3s;
+}
+.sbar.wait  {color:var(--a);border-color:#3a2800;background:#080600}
+.sbar.live  {color:var(--g);border-color:var(--gk);background:var(--gdk)}
+.sbar.sim   {color:#666;border-color:#222;background:#040404}
+.sbar.err   {color:var(--r);border-color:#330011;background:#080003}
+.sbar-dot{width:7px;height:7px;border-radius:50%;flex-shrink:0}
+.sbar.wait .sbar-dot{background:var(--a);box-shadow:0 0 6px var(--a);animation:blink 1.2s infinite}
+.sbar.live .sbar-dot{background:var(--g);box-shadow:0 0 8px var(--g);animation:pulse-dot 2s infinite}
+.sbar.sim  .sbar-dot{background:#444}
+.sbar.err  .sbar-dot{background:var(--r);box-shadow:0 0 6px var(--r);animation:blink .6s infinite}
+@keyframes pulse-dot{0%,100%{box-shadow:0 0 6px var(--g)}50%{box-shadow:0 0 14px var(--g),0 0 28px #00ff4140}}
+@keyframes blink{0%,100%{opacity:1}50%{opacity:.1}}
+
+/* ── PANELS ── */
+.panel{
+  background:var(--panel);border:1px solid var(--brd);
+  border-radius:4px;padding:11px 13px;position:relative;overflow:hidden;
+}
+.panel::before{
+  content:'';position:absolute;top:0;left:0;right:0;height:1px;
+  background:linear-gradient(90deg,transparent,#00ff4115,transparent);
+}
+.plbl{
+  font-size:8px;letter-spacing:4px;color:#2a5a2a;
+  text-transform:uppercase;margin-bottom:7px;
+  display:flex;justify-content:space-between;align-items:center;
+}
+
+/* ── CANVAS ── */
+#cv{
+  width:100%;height:68px;display:block;
+  background:#010401;border:1px solid #0a160a;border-radius:2px;
+  touch-action:none;
+}
+
+/* ── STATUS GRID ── */
+.sgrid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.sitem{display:flex;flex-direction:column;gap:3px}
+.sk{font-size:8px;letter-spacing:3px;color:#2a5a2a}
+.sv{font-size:13px;color:var(--g);font-weight:700;display:flex;align-items:center;gap:5px;min-height:20px}
+.sv.warn{color:var(--a)}.sv.alrt{color:var(--r);animation:blink .5s infinite}
+.led{width:6px;height:6px;border-radius:50%;flex-shrink:0;display:inline-block}
+.led.off{background:#162016}.led.g{background:var(--g);box-shadow:0 0 5px var(--g)}
+.led.r{background:var(--r);box-shadow:0 0 7px var(--r);animation:blink .8s infinite}
+.led.a{background:var(--a);box-shadow:0 0 5px var(--a)}
+
+/* ── ANOMALY BANNER ── */
+.banner{
+  display:none;align-items:center;gap:11px;padding:11px 13px;
+  background:#0e0002;border:1px solid var(--r);border-radius:4px;
+}
+.banner.on{display:flex;animation:pop .25s ease}
+@keyframes pop{from{transform:scale(.96);opacity:0}to{transform:scale(1);opacity:1}}
+.b-icon{font-size:22px;animation:blink .35s infinite;flex-shrink:0}
+.b-title{font-family:'Orbitron',monospace;font-size:11px;color:var(--r);letter-spacing:2px;font-weight:700}
+.b-meta{font-size:9px;color:#cc4455;margin-top:2px;letter-spacing:.5px}
+
+/* ── MAIN BUTTON ── */
+.bigbtn{
+  width:100%;padding:14px 0;cursor:pointer;
+  font-family:'Orbitron',monospace;font-size:12px;font-weight:700;letter-spacing:3px;
+  border:none;border-radius:3px;transition:all .2s;
+  -webkit-user-select:none;user-select:none;
+  touch-action:manipulation;
+}
+.bigbtn.go{
+  background:var(--gdk);color:var(--g);border:1px solid var(--gk);
+  text-shadow:0 0 10px var(--g);
+  box-shadow:0 0 18px #00ff4112,inset 0 1px 0 #00ff4110;
+}
+.bigbtn.go:active{background:#002508;transform:scale(.98)}
+.bigbtn.stop{
+  background:#080002;color:var(--r);border:1px solid var(--rd);
+  text-shadow:0 0 8px var(--r);
+  animation:pulse-stop 2.5s infinite;
+}
+.bigbtn.stop:active{transform:scale(.98)}
+@keyframes pulse-stop{0%,100%{box-shadow:0 0 12px #ff223318}50%{box-shadow:0 0 28px #ff223340}}
+
+/* ── SLIDERS ── */
+.srow{display:flex;align-items:center;gap:8px}
+.srow label{font-size:8px;letter-spacing:2px;color:#2a5a2a;white-space:nowrap;flex-shrink:0;width:80px}
+input[type=range]{
+  flex:1;-webkit-appearance:none;height:4px;
+  background:linear-gradient(90deg,var(--gk) var(--pct,50%),#0a0a0a var(--pct,50%));
+  border-radius:2px;outline:none;cursor:pointer;
+}
+input[type=range]::-webkit-slider-thumb{
+  -webkit-appearance:none;width:18px;height:18px;border-radius:50%;
+  background:var(--g);box-shadow:0 0 8px var(--g);cursor:pointer;
+}
+.snum{font-size:12px;color:var(--g);min-width:24px;text-align:right;flex-shrink:0}
+
+/* ── NOTIF BAR ── */
+.nbar{
+  display:flex;align-items:center;justify-content:space-between;gap:8px;
+  padding:8px 12px;background:#080700;border:1px solid #332800;
+  border-radius:3px;font-size:10px;color:var(--a);
+}
+.nbar button{
+  background:#221c00;border:1px solid #554400;color:var(--a);
+  font-family:'Share Tech Mono',monospace;font-size:10px;letter-spacing:1px;
+  padding:5px 12px;border-radius:2px;cursor:pointer;flex-shrink:0;
+  touch-action:manipulation;
+}
+.nbar button:active{background:#332a00}
+
+/* ── LOG ── */
+.lhdr{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px}
+.lcount{
+  font-size:9px;background:var(--gdk);color:var(--gd);
+  padding:1px 9px;border-radius:2px;border:1px solid #163a16;
+}
+#log{list-style:none;display:flex;flex-direction:column;gap:6px;max-height:320px;overflow-y:auto;-webkit-overflow-scrolling:touch}
+#log::-webkit-scrollbar{width:3px}
+#log::-webkit-scrollbar-thumb{background:var(--gk)}
+.entry{
+  background:#020602;border:1px solid var(--brd);border-radius:3px;
+  padding:9px 11px;display:flex;align-items:center;gap:8px;
+  animation:ein .3s ease;
+}
+@keyframes ein{from{transform:translateX(-12px);opacity:0}to{transform:translateX(0);opacity:1}}
+.et{font-size:9px;color:#2a5a2a;flex-shrink:0;white-space:nowrap}
+.ei{flex:1;min-width:0}
+.etype{font-size:10px;color:var(--a);letter-spacing:.5px}
+.edur{font-size:9px;color:#2a5a2a;margin-top:1px}
+.pbtn{
+  background:var(--gdk);border:1px solid var(--gk);color:var(--g);
+  font-family:'Share Tech Mono',monospace;font-size:10px;
+  padding:6px 10px;border-radius:2px;cursor:pointer;
+  white-space:nowrap;flex-shrink:0;
+  touch-action:manipulation;min-width:60px;text-align:center;
+}
+.pbtn:active{background:#002508}
+.pbtn.playing{color:var(--r);border-color:var(--rd);background:#080002;animation:blink .5s infinite}
+.pbtn:disabled{opacity:.3;pointer-events:none}
+.empty{text-align:center;color:#163016;font-size:10px;letter-spacing:2px;padding:24px 0}
+
+/* ── INSTALL HINT ── */
+.install-hint{
+  text-align:center;font-size:10px;color:#1a3a1a;
+  padding:6px 12px;border:1px solid #0e1e0e;border-radius:3px;
+  background:#030903;
+}
+.install-hint span{color:var(--gd)}
+
+.footer{text-align:center;font-size:8px;color:#0c1c0c;letter-spacing:3px;padding-top:4px}
+</style>
+</head>
+<body>
+<div class="page">
+
+  <!-- HEADER -->
+  <div class="hdr">
+    <div class="hdr-eye">INTERCEPT TERMINAL · CLASSIFIED</div>
+    <h1>UVB-76</h1>
+    <div class="hdr-sub">THE BUZZER · 4625 kHz · AM/USB</div>
+    <span class="freq-tag">НАРОФОМИНСК · РОССИЯ</span>
+  </div>
+
+  <!-- NOTIF BAR -->
+  <div class="nbar" id="nbar">
+    <span>⚠ Ative notificações para alertas</span>
+    <button onclick="askNotif()">ATIVAR</button>
+  </div>
+
+  <!-- STREAM STATUS -->
+  <div class="sbar wait" id="sbar">
+    <div class="sbar-dot"></div>
+    <span id="sbar-txt">Aguardando início do monitoramento...</span>
+  </div>
+
+  <!-- WAVEFORM -->
+  <div class="panel">
+    <div class="plbl"><span>ANÁLISE DE SINAL</span><span id="dbtxt">--- dB</span></div>
+    <canvas id="cv"></canvas>
+  </div>
+
+  <!-- STATUS -->
+  <div class="panel">
+    <div class="sgrid">
+      <div class="sitem">
+        <span class="sk">ESTADO</span>
+        <div class="sv" id="ss"><span class="led off"></span>OFFLINE</div>
+      </div>
+      <div class="sitem">
+        <span class="sk">SINAL</span>
+        <div class="sv" id="ssig">AGUARDANDO</div>
+      </div>
+      <div class="sitem">
+        <span class="sk">ANOMALIAS</span>
+        <div class="sv" id="scnt">0</div>
+      </div>
+      <div class="sitem">
+        <span class="sk">UPTIME</span>
+        <div class="sv" id="sup">--:--:--</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ANOMALY BANNER -->
+  <div class="banner" id="banner">
+    <div class="b-icon">🔴</div>
+    <div>
+      <div class="b-title">!! TRANSMISSÃO !!</div>
+      <div class="b-meta" id="bmeta">—</div>
+    </div>
+  </div>
+
+  <!-- CONTROLS -->
+  <div class="panel" style="display:flex;flex-direction:column;gap:10px">
+    <button class="bigbtn go" id="btn" onclick="toggle()">▶ INICIAR MONITORAMENTO</button>
+    <div class="srow">
+      <label>SENSIB.</label>
+      <input type="range" id="r-sens" min="1" max="10" value="5"
+        oninput="sens=+this.value;$('vsens').textContent=this.value;updateRangeStyle(this)">
+      <span class="snum" id="vsens">5</span>
+    </div>
+    <div class="srow">
+      <label>LIMIAR dB</label>
+      <input type="range" id="r-thr" min="3" max="35" value="12"
+        oninput="thr=+this.value;$('vthr').textContent=this.value;updateRangeStyle(this)">
+      <span class="snum" id="vthr">12</span>
+    </div>
+  </div>
+
+  <!-- INSTALL HINT -->
+  <div class="install-hint" id="install-hint" style="display:none">
+    📲 <span>Instalar como app:</span> toque em ⋮ → "Adicionar à tela inicial"
+  </div>
+
+  <!-- LOG -->
+  <div class="panel">
+    <div class="lhdr">
+      <div class="plbl" style="margin:0">INTERCEPTAÇÕES GRAVADAS</div>
+      <span class="lcount" id="lc">0 EVENTOS</span>
+    </div>
+    <ul id="log"><li class="empty">// AGUARDANDO TRANSMISSÕES //</li></ul>
+  </div>
+
+  <div class="footer">UVB-76 MONITOR · PWA v2.1 · SIGNAL INTELLIGENCE</div>
+</div>
+
+<!-- Hidden audio element -->
+<audio id="au" preload="none" playsinline></audio>
+
+<script>
+'use strict';
+// ─── HELPERS ────────────────────────────────────────────────────
+const $ = id => document.getElementById(id);
+const ts = () => new Date().toLocaleTimeString('pt-BR');
+const fmtMs = ms => {
+  const s=Math.floor(ms/1000);
+  return [Math.floor(s/3600),Math.floor((s%3600)/60),s%60].map(v=>String(v).padStart(2,'0')).join(':');
+};
+function updateRangeStyle(el) {
+  const pct = ((el.value - el.min) / (el.max - el.min)) * 100;
+  el.style.setProperty('--pct', pct + '%');
+}
+// Init sliders
+['r-sens','r-thr'].forEach(id => updateRangeStyle($(id)));
+
+// ─── PWA SETUP ──────────────────────────────────────────────────
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.register('sw.js').catch(console.warn);
+}
+
+// Show install hint on Android Chrome
+window.addEventListener('beforeinstallprompt', e => {
+  e.preventDefault();
+  $('install-hint').style.display = 'block';
+  $('install-hint').addEventListener('click', () => e.prompt(), {once:true});
+});
+
+// ─── NOTIFICATIONS ───────────────────────────────────────────────
+(function() {
+  if (!('Notification' in window) || Notification.permission === 'granted') {
+    $('nbar').style.display = 'none';
+  }
+})();
+
+function askNotif() {
+  Notification.requestPermission().then(p => {
+    if (p === 'granted') {
+      $('nbar').style.display = 'none';
+      new Notification('UVB-76 Monitor', {
+        body: 'Notificações ativas. Você será alertado ao detectar transmissão.',
+        icon: 'icon-192.png'
+      });
+    }
+  });
+}
+
+function notify(title, body) {
+  if (Notification.permission === 'granted') {
+    new Notification(title, {
+      body, icon: 'icon-192.png', tag: 'uvb76',
+      requireInteraction: true,
+      vibrate: [200,100,200,100,400]
+    });
+  }
+  // Also vibrate directly
+  if ('vibrate' in navigator) navigator.vibrate([300,100,300,100,600]);
+}
+
+// ─── STREAM SOURCES ──────────────────────────────────────────────
+// Using CORS proxies that work from HTTPS contexts
+const STREAMS = [
+  // allorigins proxy (reliable HTTPS wrapper)
+  'https://api.allorigins.win/raw?url=' + encodeURIComponent('http://streams.printf.cc:8000/buzzer.ogg'),
+  // corsproxy.io
+  'https://corsproxy.io/?' + encodeURIComponent('http://streams.printf.cc:8000/buzzer.ogg'),
+  // Direct HTTPS attempt (may work on some networks)
+  'https://streams.printf.cc:8000/buzzer.ogg',
+  // HTTP direct (works if page loaded via http://)
+  'http://streams.printf.cc:8000/buzzer.ogg',
+  'http://icecast.printf.cc:8000/buzzer.mp3',
+];
+
+// ─── AUDIO STATE ────────────────────────────────────────────────
+let actx, analyser, mediaSrc;
+let monitoring = false;
+let calibrating = false, calibFrames = 0, baselineSamples = [], baselineRMS = null;
+const CALIB_N = 200;
+let anomalyActive = false, anomalyStart = 0, endTimer = null;
+let mediaRec = null, recChunks = [];
+let recordings = [];
+let anomalyCount = 0;
+let startTs = 0, upTimer = null, animId = null;
+let sens = 5, thr = 12;
+let playId = null, playAu = null;
+let streamMode = 'none'; // 'live' | 'sim'
+
+// ─── CANVAS ─────────────────────────────────────────────────────
+const cv = $('cv');
+const c2 = cv.getContext('2d');
+function resizeCv() {
+  cv.width = cv.offsetWidth * window.devicePixelRatio;
+  cv.height = cv.offsetHeight * window.devicePixelRatio;
+}
+resizeCv();
+window.addEventListener('resize', resizeCv);
+
+// ─── CONNECT STREAM ─────────────────────────────────────────────
+async function connectStream() {
+  setSbar('wait', 'Testando streams...');
+  const au = $('au');
+
+  for (const url of STREAMS) {
+    try {
+      setSbar('wait', 'Conectando...');
+      au.src = url;
+      au.load();
+      await new Promise((res, rej) => {
+        const ok  = () => { cleanup(); res(); };
+        const bad = () => { cleanup(); rej(new Error('load failed')); };
+        const cleanup = () => { au.removeEventListener('canplay',ok); au.removeEventListener('error',bad); };
+        au.addEventListener('canplay', ok, {once:true});
+        au.addEventListener('error',   bad, {once:true});
+        setTimeout(() => { cleanup(); rej(new Error('timeout')); }, 7000);
+      });
+
+      // Connect to analyser
+      if (mediaSrc) { try { mediaSrc.disconnect(); } catch(e){} }
+      mediaSrc = actx.createMediaElementSource(au);
+      mediaSrc.connect(analyser);
+      analyser.connect(actx.destination);
+
+      await au.play();
+      streamMode = 'live';
+      setSbar('live', '● AO VIVO — stream ativo');
+      return true;
+    } catch(e) {
+      console.warn('Stream failed:', url.substring(0,60), e.message);
+    }
+  }
+  return false;
+}
+
+// ─── SIMULATION ─────────────────────────────────────────────────
+let sOsc, sGain, sLfo, sLfoG;
+
+function startSim() {
+  streamMode = 'sim';
+  setSbar('sim', '◈ MODO SIMULAÇÃO — stream indisponível');
+
+  sGain = actx.createGain();
+  sGain.gain.value = 0.03;
+  sOsc = actx.createOscillator();
+  sOsc.type = 'square';
+  sOsc.frequency.value = 950;
+  sLfo = actx.createOscillator();
+  sLfo.frequency.value = 0.42;
+  sLfoG = actx.createGain();
+  sLfoG.gain.value = 0.025;
+  sLfo.connect(sLfoG);
+  sLfoG.connect(sGain.gain);
+  sOsc.connect(sGain);
+  sGain.connect(analyser);
+  sOsc.start();
+  sLfo.start();
+
+  scheduleSimAnom();
+}
+
+function stopSim() {
+  try { sOsc?.stop(); sLfo?.stop(); } catch(e){}
+  sOsc = sGain = sLfo = sLfoG = null;
+}
+
+function scheduleSimAnom() {
+  setTimeout(() => {
+    if (!monitoring) return;
+    fireSimAnom();
+    scheduleSimAnom();
+  }, 20000 + Math.random() * 50000);
+}
+
+function fireSimAnom() {
+  if (!sGain || anomalyActive) return;
+  const t = actx.currentTime;
+  sGain.gain.cancelScheduledValues(t);
+  sGain.gain.setValueAtTime(.03, t);
+  sGain.gain.linearRampToValueAtTime(.75, t + .25);
+  sOsc.frequency.setValueAtTime(950, t);
+  sOsc.frequency.linearRampToValueAtTime(260, t + .3);
+  const d = 5000 + Math.random() * 12000;
+  setTimeout(() => {
+    if (!sGain) return;
+    const t2 = actx.currentTime;
+    sGain.gain.setValueAtTime(.75, t2);
+    sGain.gain.linearRampToValueAtTime(.03, t2 + .3);
+    sOsc.frequency.setValueAtTime(260, t2);
+    sOsc.frequency.linearRampToValueAtTime(950, t2 + .3);
+  }, d);
+}
+
+// ─── TOGGLE ─────────────────────────────────────────────────────
+async function toggle() {
+  if (!monitoring) await startMonitor();
+  else stopMonitor();
+}
+
+async function startMonitor() {
+  // Must create AudioContext on user gesture
+  actx = new (window.AudioContext || window.webkitAudioContext)();
+  if (actx.state === 'suspended') await actx.resume();
+
+  analyser = actx.createAnalyser();
+  analyser.fftSize = 2048;
+  analyser.smoothingTimeConstant = .65;
+
+  monitoring = true;
+  $('btn').textContent = '⏹ PARAR MONITORAMENTO';
+  $('btn').className = 'bigbtn stop';
+  $('ss').innerHTML = '<span class="led a"></span>INICIANDO';
+
+  const ok = await connectStream();
+  if (!ok) {
+    // Simulation — analyser connected directly
+    analyser.connect(actx.destination);
+    startSim();
+  }
+
+  $('ss').innerHTML = '<span class="led g"></span>ATIVO';
+  calibrating = true; calibFrames = 0; baselineSamples = []; baselineRMS = null;
+  $('ssig').textContent = 'CALIBRANDO...';
+
+  startTs = Date.now();
+  upTimer = setInterval(() => $('sup').textContent = fmtMs(Date.now()-startTs), 1000);
+  drawLoop();
+}
+
+function stopMonitor() {
+  monitoring = false;
+  $('btn').textContent = '▶ INICIAR MONITORAMENTO';
+  $('btn').className = 'bigbtn go';
+  $('ss').innerHTML = '<span class="led off"></span>OFFLINE';
+  $('ssig').textContent = 'AGUARDANDO';
+  $('banner').classList.remove('on');
+
+  clearInterval(upTimer);
+  cancelAnimationFrame(animId);
+  if (anomalyActive) finalizeRec();
+  if (endTimer) { clearTimeout(endTimer); endTimer = null; }
+
+  stopSim();
+  try { $('au').pause(); $('au').src = ''; } catch(e){}
+  setSbar('wait', 'Monitoramento pausado.');
+  drawIdle();
+}
+
+// ─── ANALYSIS LOOP ───────────────────────────────────────────────
+const fbuf = new Float32Array(2048);
+const ubuf = new Uint8Array(2048);
+let lastDb = -80;
+const toDb = r => r < 1e-5 ? -100 : 20*Math.log10(r);
+
+function getRMS() {
+  analyser.getFloatTimeDomainData(fbuf);
+  let s = 0;
+  for (let i=0; i<fbuf.length; i++) s += fbuf[i]*fbuf[i];
+  return Math.sqrt(s/fbuf.length);
+}
+
+function drawLoop() {
+  if (!monitoring) return;
+  animId = requestAnimationFrame(drawLoop);
+
+  const rms = getRMS();
+  const db = toDb(rms);
+  lastDb = lastDb * .80 + db * .20;
+
+  // ── Calibrate ──
+  if (calibrating) {
+    if (rms > 1e-5) baselineSamples.push(rms);
+    if (++calibFrames >= CALIB_N) {
+      calibrating = false;
+      if (baselineSamples.length > 30) {
+        const s = [...baselineSamples].sort((a,b)=>a-b);
+        baselineRMS = s[Math.floor(s.length * .5)];
+      } else {
+        baselineRMS = 0.006;
+      }
+      $('ssig').innerHTML = '<span class="led g"></span>BUZZER NORMAL';
+    }
+    draw(rms, false, true);
+    $('dbtxt').textContent = lastDb.toFixed(1) + ' dB';
+    return;
+  }
+
+  // ── Detect ──
+  const diffDb = baselineRMS ? toDb(rms) - toDb(baselineRMS) : 0;
+  const effThr = thr * (1 + (10 - sens) * .07);
+  const isAnom = diffDb > effThr && rms > 4e-4;
+
+  $('dbtxt').textContent = `${lastDb.toFixed(1)} dB  Δ${diffDb>=0?'+':''}${diffDb.toFixed(1)}`;
+
+  if (isAnom && !anomalyActive) {
+    beginAnomaly();
+  } else if (!isAnom && anomalyActive && !endTimer) {
+    endTimer = setTimeout(() => { finalizeRec(); endTimer = null; }, 3000);
+  } else if (isAnom && anomalyActive && endTimer) {
+    clearTimeout(endTimer); endTimer = null;
+  }
+
+  if (!anomalyActive) {
+    $('ssig').innerHTML = diffDb > effThr * .4
+      ? '<span class="led a"></span>SUSPEITO'
+      : '<span class="led g"></span>BUZZER NORMAL';
+  }
+
+  draw(rms, isAnom, false);
+}
+
+// ─── ANOMALY ────────────────────────────────────────────────────
+function beginAnomaly() {
+  anomalyActive = true;
+  anomalyStart = Date.now();
+  recChunks = [];
+
+  $('ssig').innerHTML = '<span class="led r"></span>!! ANOMALIA !!';
+  $('banner').classList.add('on');
+  $('bmeta').textContent = `INÍCIO: ${ts()} · GRAVANDO...`;
+
+  notify('🔴 UVB-76 — TRANSMISSÃO!', `Atividade detectada em 4625 kHz às ${ts()}`);
+
+  // Record
+  try {
+    const dest = actx.createMediaStreamDestination();
+    analyser.connect(dest);
+    const mime = ['audio/webm;codecs=opus','audio/webm','audio/ogg']
+      .find(m => MediaRecorder.isTypeSupported(m)) || '';
+    mediaRec = new MediaRecorder(dest.stream, mime ? {mimeType:mime} : {});
+    mediaRec.ondataavailable = e => { if(e.data.size>0) recChunks.push(e.data); };
+    mediaRec.start(300);
+  } catch(e) { console.warn('MediaRecorder:', e); mediaRec = null; }
+}
+
+function finalizeRec() {
+  if (!anomalyActive) return;
+  anomalyActive = false;
+  $('banner').classList.remove('on');
+
+  const dur = Date.now() - anomalyStart;
+  anomalyCount++;
+  $('scnt').textContent = anomalyCount;
+
+  if (dur < 1200) {
+    if (mediaRec?.state !== 'inactive') mediaRec?.stop();
+    return;
+  }
+
+  if (mediaRec && mediaRec.state !== 'inactive') {
+    mediaRec.onstop = () => {
+      const blob = recChunks.length
+        ? new Blob(recChunks, {type: mediaRec.mimeType || 'audio/webm'})
+        : null;
+      saveRec(blob, dur);
+    };
+    mediaRec.stop();
+  } else {
+    saveRec(null, dur);
+  }
+}
+
+function saveRec(blob, dur) {
+  recordings.unshift({
+    id: Date.now(),
+    blob, url: blob ? URL.createObjectURL(blob) : null,
+    time: ts(),
+    dur: Math.round(dur/1000)
+  });
+  renderLog();
+}
+
+// ─── LOG ─────────────────────────────────────────────────────────
+function renderLog() {
+  const list = $('log');
+  $('lc').textContent = `${recordings.length} EVENTO${recordings.length!==1?'S':''}`;
+
+  if (!recordings.length) {
+    list.innerHTML = '<li class="empty">// AGUARDANDO TRANSMISSÕES //</li>';
+    return;
+  }
+
+  list.innerHTML = recordings.map(r => `
+    <li class="entry" id="e${r.id}">
+      <span class="et">${r.time}</span>
+      <div class="ei">
+        <div class="etype">⚡ TRANSMISSÃO</div>
+        <div class="edur">${r.dur}s${!r.url?' · sem áudio':''}</div>
+      </div>
+      ${r.url
+        ? `<button class="pbtn" id="pb${r.id}" onclick="playRec(${r.id})">▶ OUVIR</button>`
+        : `<button class="pbtn" disabled>N/A</button>`}
+    </li>`).join('');
+}
+
+// ─── PLAYBACK ─────────────────────────────────────────────────────
+function playRec(id) {
+  const r = recordings.find(x=>x.id===id);
+  if (!r?.url) return;
+
+  if (playId === id) {
+    playAu?.pause(); playAu = null; playId = null;
+    const b = $(`pb${id}`); if(b){b.textContent='▶ OUVIR';b.classList.remove('playing');}
+    return;
+  }
+  if (playAu) { playAu.pause(); }
+  if (playId) { const b=$(`pb${playId}`); if(b){b.textContent='▶ OUVIR';b.classList.remove('playing');} }
+
+  playId = id;
+  playAu = new Audio(r.url);
+  playAu.play().catch(e => console.warn('playback:', e));
+  const b = $(`pb${id}`); if(b){b.textContent='⏹ PARAR';b.classList.add('playing');}
+  playAu.onended = () => {
+    playId = null; playAu = null;
+    const b=$(`pb${id}`); if(b){b.textContent='▶ OUVIR';b.classList.remove('playing');}
+  };
+}
+
+// ─── DRAW ─────────────────────────────────────────────────────────
+function draw(rms, isAnom, isCalib) {
+  const W = cv.width, H = cv.height;
+  c2.fillStyle = '#010401';
+  c2.fillRect(0,0,W,H);
+
+  // Grid
+  c2.strokeStyle = '#060e06'; c2.lineWidth = 1;
+  for(let i=1;i<4;i++){c2.beginPath();c2.moveTo(0,H*i/4);c2.lineTo(W,H*i/4);c2.stroke();}
+  for(let i=1;i<6;i++){c2.beginPath();c2.moveTo(W*i/6,0);c2.lineTo(W*i/6,H);c2.stroke();}
+
+  analyser.getByteTimeDomainData(ubuf);
+  const col  = isAnom ? '#ff2233' : isCalib ? '#ffb700' : '#00ff41';
+  const fill = isAnom ? '#ff223318' : isCalib ? '#ffb70012' : '#00ff4112';
+
+  // Fill area
+  c2.beginPath();
+  c2.moveTo(0, H/2);
+  const sl = W / ubuf.length;
+  for(let i=0;i<ubuf.length;i++) c2.lineTo(i*sl, (ubuf[i]/128)*H/2);
+  c2.lineTo(W,H/2); c2.closePath();
+  c2.fillStyle = fill; c2.fill();
+
+  // Line
+  c2.shadowColor = col;
+  c2.shadowBlur = isAnom ? 16 : 7;
+  c2.beginPath();
+  c2.strokeStyle = col;
+  c2.lineWidth = isAnom ? 2 : 1.5;
+  for(let i=0;i<ubuf.length;i++){
+    const x=i*sl, y=(ubuf[i]/128)*H/2;
+    i===0 ? c2.moveTo(x,y) : c2.lineTo(x,y);
+  }
+  c2.stroke();
+  c2.shadowBlur = 0;
+
+  // Level bar
+  const lv = Math.min(1, rms*9);
+  c2.fillStyle = col+'28'; c2.fillRect(0,H-4,W*lv,4);
+  c2.fillStyle = col;      c2.fillRect(0,H-4,Math.min(3,W*lv),4);
+}
+
+function drawIdle() {
+  const W = cv.width, H = cv.height;
+  c2.fillStyle='#010401'; c2.fillRect(0,0,W,H);
+  c2.strokeStyle='#060e06'; c2.lineWidth=1;
+  for(let i=1;i<4;i++){c2.beginPath();c2.moveTo(0,H*i/4);c2.lineTo(W,H*i/4);c2.stroke();}
+  c2.beginPath(); c2.strokeStyle='#0c1c0c'; c2.lineWidth=1;
+  for(let x=0;x<=W;x+=4){
+    const y=H/2+(Math.random()-.5)*1.5;
+    x===0?c2.moveTo(x,y):c2.lineTo(x,y);
+  }
+  c2.stroke();
+}
+
+// ─── STREAM BAR ──────────────────────────────────────────────────
+function setSbar(state, msg) {
+  $('sbar').className = 'sbar ' + state;
+  $('sbar-txt').textContent = msg;
+}
+
+// ─── INIT ─────────────────────────────────────────────────────────
+drawIdle();
+setInterval(() => { if (!monitoring) drawIdle(); }, 150);
+renderLog();
+</script>
+</body>
+</html>
